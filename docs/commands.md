@@ -10,6 +10,7 @@ Commands marked *(tool)* need the tool installed; `profile-setup` or `tools --in
 | `z` | Jump to your projects folder (`~\Projects`, or `%Z_PROJECTS_ROOT%`) |
 | `zi` | Pick any project with fzf and jump to it *(fzf)* |
 | `zopen [name]` | Open a project, or the current folder, in your editor (`%Z_PROJECT_EDITOR%`, default `code`) |
+| `project-picker` | Show the project picker. `--quit`, `--scan` and the other options are in [Project picker](project-picker.md#command-line) |
 
 The same list powers the <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> picker. See [Project picker](project-picker.md).
 

@@ -16,7 +16,7 @@ Open a new terminal: the profile picks up new winget tools automatically. If it'
 
 ### Setup failed
 
-Setup prints the reason next to `fail` and lets the shell start anyway. Run `profile-setup` to try again. If the Zig download is blocked, see [the mirror option](setup.md#the-project-picker-build).
+Setup prints the reason next to `fail` and lets the shell start anyway. Run `profile-setup` to try again. If Zig couldn't be installed, see [The project picker build](setup.md#the-project-picker-build).
 
 ### Setup runs every time I open a terminal
 
@@ -44,7 +44,6 @@ pwsh -NoProfile
 |----------|--------|
 | `PWSH_PROFILE_TIMING=1` | Print per-section startup timings |
 | `PWSH_PROFILE_NO_SETUP=1` | Don't run setup automatically after updates |
-| `PWSH_PROFILE_ZIG_URL` | Download Zig from this URL instead of ziglang.org |
 | `Z_PROJECT_EDITOR` | Editor for `zopen` and the picker (default `code`) |
 | `Z_PROJECTS_ROOT` | Projects folder (default `~\Projects`) |
 | `PROJPICK_IME=1` | Let the picker use the input method editor (for typing CJK project names) |
@@ -55,12 +54,11 @@ pwsh -NoProfile
 | Location | What it is |
 |----------|------------|
 | profile folder (`Split-Path $PROFILE`) | This repo |
-| `bin\projpick.exe` in the profile folder | The project picker, built by setup |
+| `bin\project-picker.exe` in the profile folder | The project picker, built by setup |
 | `LastUpdateCheck.txt` in the profile folder | Date of the last successful update check |
 | `%LOCALAPPDATA%\pwsh-profile\cache.ps1` | Startup cache; safe to delete |
 | `%LOCALAPPDATA%\pwsh-profile\setup.json` | Your setup choices |
 | `%LOCALAPPDATA%\pwsh-profile\setup-commit.txt` | The version setup last ran for; delete it to rerun setup |
-| `%LOCALAPPDATA%\pwsh-profile\zig\` | Private copy of Zig, if setup downloaded one |
 | `%APPDATA%\projpick\config.ini` | Picker settings |
 | `%LOCALAPPDATA%\projpick\` | Picker project list, recent projects, colors and log |
 | `~\.config\scriptutils\config.json` | Active theme and other script settings |

@@ -30,18 +30,13 @@ Set `PWSH_PROFILE_NO_SETUP=1` (for example in your user environment variables) t
 The picker ([Project picker](project-picker.md)) is built from source on your machine; no prebuilt program is downloaded or stored in the repo. Setup:
 
 - uses `zig` from your PATH if it's version 0.17.x;
-- otherwise downloads Zig 0.17.1 once (about 100 MB) into `%LOCALAPPDATA%\pwsh-profile\zig`, checks it against its published checksum, and uses it from there. It doesn't add Zig to your PATH;
-- builds `bin\projpick.exe` in the profile folder (git ignores that folder), registers it to start at sign-in, and starts it;
-- sets up PowerToys Keyboard Manager to open it with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> (see [How the shortcut works](project-picker.md#how-the-shortcut-works)).
+- otherwise installs Zig 0.17.1 with winget (`winget install -e --id zig.zig --version 0.17.1`, about 100 MB, once). Setup never downloads Zig itself. If a different Zig version is installed, setup stops and tells you how to install 0.17.1;
+- builds `bin\project-picker.exe` in the profile folder (git ignores that folder) and starts it;
+- checks whether PowerToys Keyboard Manager has a shortcut for it, and if not, prints the steps to add one (see [Setting up the shortcut](project-picker.md#setting-up-the-shortcut)). Setup doesn't change PowerToys settings itself.
 
 The first build takes about a minute. After that, setup only rebuilds when the picker's source changes, in about 10 seconds.
 
-If your network blocks ziglang.org, point setup at a mirror of the same file. The checksum is still checked:
-
-```powershell
-$env:PWSH_PROFILE_ZIG_URL = 'https://mirror.example.com/zig-x86_64-windows-0.17.1.zip'
-profile-setup --rebuild
-```
+Without winget, install Zig 0.17.x yourself (for example from [ziglang.org](https://ziglang.org/download/)), put it on your PATH, and run `profile-setup`.
 
 ## Optional tools
 

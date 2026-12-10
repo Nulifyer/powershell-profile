@@ -1,20 +1,22 @@
-//! projpick — a resident project picker for Windows.
+//! project-picker — a resident project picker for Windows.
 //!
 //! How it is built:
-//!   - It never watches the keyboard. PowerToys Keyboard Manager owns the
-//!     shortcut (profile-setup registers it) and hands the summon over; see
-//!     createAnchor. projpick has no global hotkey, keyboard hook or
+//!   - It never watches the keyboard. A PowerToys Keyboard Manager shortcut,
+//!     which the user adds, owns the key and hands the summon over; see
+//!     createAnchor. The picker has no global hotkey, keyboard hook or
 //!     synthesized input, which endpoint protection reads as keylogging.
-//!   - The window is created once at logon and only shown/hidden. A summon
-//!     spawns no process, starts no terminal, and runs no scan: the index is
-//!     in memory.
+//!   - It never writes the registry or registers itself to start at logon,
+//!     never starts hidden shells or scripts, and never reads the clipboard
+//!     (Ctrl+Y only writes the selected path to it).
+//!   - The window is created once when the daemon starts and only
+//!     shown/hidden. A summon spawns no process, starts no terminal, and runs
+//!     no scan: the index is in memory.
 //!   - Rescans run on a background thread and swap the index in when done.
 //!
 //! Usage:
-//!   projpick            show the picker (starts the daemon if needed)
-//!   projpick --daemon   run resident (what the logon entry runs)
-//!   projpick --install  register this exe at logon and start it
-//!   projpick --uninstall / --quit / --scan / --list / --version
+//!   project-picker            show the picker (starts the daemon if needed)
+//!   project-picker --daemon   run resident without showing
+//!   project-picker --quit / --scan / --list / --version
 
 const std = @import("std");
 const w = @import("win32.zig");
@@ -24,7 +26,8 @@ const index = @import("index.zig");
 
 const gpa = util.gpa;
 const L = w.L;
-const version = "2.0.0";
+// Keep in step with FILEVERSION/PRODUCTVERSION in project-picker.rc.
+const version = "2.1.0";
 
 const class_name = L("ProjPickWindow");
 const anchor_class = L("ProjPickAnchor");
@@ -34,7 +37,6 @@ const WM_APP_INDEX = w.WM_APP + 2;
 const WM_APP_QUIT = w.WM_APP + 3;
 const WM_APP_ANCHOR = w.WM_APP + 4;
 const WM_APP_RELEASE = w.WM_APP + 5;
-const TIMER_PREWARM = 2;
 
 // -- configuration ---------------------------------------------------------------
 
@@ -57,14 +59,13 @@ const Config = struct {
     font_px: i32 = 15,
     rows: i32 = 10,
     monitor: enum { cursor, active, primary } = .cursor,
-    prewarm: bool = true,
     high_priority: bool = false,
 };
 
 const config_template =
-    \\# projpick configuration. Restart with `projpick --quit` then `projpick`
-    \\# (or log off and on) after changing it. The shortcut that opens the
-    \\# picker is set in PowerToys Keyboard Manager.
+    \\# project-picker configuration. Restart with `project-picker --quit` then `project-picker`
+    \\# after changing it. The shortcut that opens the picker is set in
+    \\# PowerToys Keyboard Manager.
     \\
     \\# Command for Enter. {path} is the project folder; appended if omitted.
     \\# Defaults to %Z_PROJECT_EDITOR% or `code`.
@@ -86,8 +87,6 @@ const config_template =
     \\#rows=10
     \\# Monitor to open on: cursor, active, primary
     \\#monitor=cursor
-    \\# Warm the PowerShell runtime in the background after logon (1/0)
-    \\#prewarm=1
     \\# Process priority while waiting for a summon: high or normal
     \\#priority=normal
     \\
@@ -155,7 +154,7 @@ fn loadConfig() Config {
         } else if (std.ascii.eqlIgnoreCase(key, "priority")) {
             cfg.high_priority = std.ascii.eqlIgnoreCase(val, "high");
         } else if (std.ascii.eqlIgnoreCase(key, "prewarm")) {
-            cfg.prewarm = !std.mem.eql(u8, val, "0");
+            util.log("config: prewarm= is no longer used; the picker no longer starts PowerShell in the background", .{});
         }
     }
     return cfg;
@@ -225,7 +224,6 @@ const App = struct {
     self_hiding: bool = false, // hide() is hiding the picker
     last_scan_tick: u64 = 0,
     scanning: std.atomic.Value(bool) = .init(false), // shared with the scan thread
-    autostart: bool = false,
     debug: bool = false, // PROJPICK_DEBUG=1: log per-summon timings (file IO stays off the hot path otherwise)
     // per-summon input handling stats, logged on hide
     keys: u32 = 0,
@@ -629,7 +627,7 @@ fn targetMonitor() w.HMONITOR {
 fn focusSelf() void {
     app.focused = w.SetForegroundWindow(app.hwnd) != 0 and w.GetForegroundWindow() == app.hwnd;
     if (app.focused) return;
-    // Windows' foreground lock refused us. projpick never synthesizes input to
+    // Windows' foreground lock refused us. the picker never synthesizes input to
     // get around it: the window stays shown and topmost, and a click focuses it.
     util.log("focus refused", .{});
 }
@@ -644,7 +642,7 @@ fn show() void {
 }
 
 /// Keyboard Manager's "Start App" shortcut, set to "If running: Show Window",
-/// activates the visible unowned window of the running projpick.exe, and only
+/// activates the visible unowned window of the running project-picker.exe, and only
 /// a visible one gets PowerToys' foreground handoff.
 /// The picker is hidden between summons, so a zero-size window stands in:
 /// nothing to see or click, not in Alt+Tab. When PowerToys activates it, this
@@ -786,18 +784,6 @@ fn restAfterFirst(cmd: []const u16) []const u16 {
     return std.mem.trimStart(u16, t[end..], &.{ ' ', '\t' });
 }
 
-/// Value of a variable inside an environment block (Name=Value\0...\0\0).
-fn envBlockGet(block: [*]const u16, comptime name: []const u8) ?[]const u16 {
-    var p = block;
-    while (p[0] != 0) {
-        const entry = std.mem.sliceTo(p, 0);
-        if (entry.len > name.len and entry[name.len] == '=' and util.eqlIgnoreCase(entry[0..name.len], L(name)))
-            return entry[name.len + 1 ..];
-        p += entry.len + 1;
-    }
-    return null;
-}
-
 /// Resolves a program name like `code` against PATH (PATHEXT order).
 fn resolveProgram(a: std.mem.Allocator, prog: []const u16, path_var: []const u16) ?[:0]u16 {
     const has_dir = std.mem.indexOfAny(u16, prog, &.{ '\\', '/', ':' }) != null;
@@ -875,24 +861,13 @@ fn launch(template: []const u16, project: [:0]const u16) bool {
         cmd.append(a, '"') catch return false;
     }
 
-    // Fresh environment from the registry: picks up PATH changes made after logon.
-    var env_block: ?*anyopaque = null;
-    var token: w.HANDLE = null;
-    if (w.OpenProcessToken(w.GetCurrentProcess(), w.TOKEN_QUERY | w.TOKEN_DUPLICATE, &token) != 0) {
-        if (w.CreateEnvironmentBlock(&env_block, token, 0) == 0) env_block = null;
-        _ = w.CloseHandle(token);
-    }
-    defer if (env_block) |e| {
-        _ = w.DestroyEnvironmentBlock(e);
-    };
-    const path_var: []const u16 = if (env_block) |e|
-        (envBlockGet(@ptrCast(@alignCast(e)), "Path") orelse &.{})
-    else
-        (util.env(a, "PATH") orelse &.{});
+    // The picker's own PATH. profile-setup restarts the picker with a fresh
+    // one after installing tools; otherwise `project-picker --quit` does.
+    const path_var: []const u16 = util.env(a, "PATH") orelse &.{};
 
     const prog = firstToken(cmd.items);
     const args = restAfterFirst(cmd.items);
-    var flags: w.DWORD = w.CREATE_NEW_PROCESS_GROUP | (if (env_block != null) w.CREATE_UNICODE_ENVIRONMENT else 0);
+    var flags: w.DWORD = w.CREATE_NEW_PROCESS_GROUP;
     var final: std.ArrayList(u16) = .empty;
     const resolved = resolveProgram(a, prog, path_var);
     if (resolved) |r| {
@@ -903,13 +878,17 @@ fn launch(template: []const u16, project: [:0]const u16) bool {
                 final.appendSlice(a, L("\" ")) catch return false;
                 final.appendSlice(a, args) catch return false;
             } else {
-                // cmd /s strips the outer quotes and keeps the inner ones intact
-                final.appendSlice(a, L("cmd.exe /d /s /c \"\"")) catch return false;
-                final.appendSlice(a, r) catch return false;
-                final.appendSlice(a, L("\" ")) catch return false;
-                final.appendSlice(a, args) catch return false;
-                final.append(a, '"') catch return false;
-                flags |= w.CREATE_NO_WINDOW;
+                // Windows runs the script the way Explorer would, in a
+                // visible (minimized) console. The picker never starts a
+                // hidden cmd.exe itself.
+                const params = std.mem.concatWithSentinel(a, u16, &.{args}, 0) catch return false;
+                _ = w.AllowSetForegroundWindow(w.ASFW_ANY);
+                const rc = @intFromPtr(w.ShellExecuteW(null, L("open"), r, params, project, w.SW_SHOWMINNOACTIVE));
+                if (rc <= 32) {
+                    util.log("launch failed ({d}): {f}", .{ rc, std.unicode.fmtUtf16Le(r) });
+                    return false;
+                }
+                return true;
             }
         } else {
             final.appendSlice(a, L("\"")) catch return false;
@@ -927,7 +906,7 @@ fn launch(template: []const u16, project: [:0]const u16) bool {
     _ = w.AllowSetForegroundWindow(w.ASFW_ANY);
     var si: w.STARTUPINFOW = .{};
     var pi: w.PROCESS_INFORMATION = .{};
-    if (w.CreateProcessW(null, line, null, null, 0, flags, env_block, project, &si, &pi) == 0) {
+    if (w.CreateProcessW(null, line, null, null, 0, flags, null, project, &si, &pi) == 0) {
         util.log("launch failed ({d}): {f}", .{ w.GetLastError(), std.unicode.fmtUtf16Le(final.items[0 .. final.items.len - 1]) });
         return false;
     }
@@ -946,7 +925,7 @@ fn openWith(template: []const u16) void {
     app.recent.touch(p.path, recent_path);
     if (app.idx) |idx| app.recent.apply(idx);
     if (!ok) {
-        _ = w.MessageBoxW(null, L("projpick could not start the command. See %LOCALAPPDATA%\\projpick\\projpick.log"), L("projpick"), w.MB_OK | w.MB_ICONWARNING | w.MB_SETFOREGROUND);
+        _ = w.MessageBoxW(null, L("The project picker could not start the command. See %LOCALAPPDATA%\\projpick\\projpick.log"), L("Project picker"), w.MB_OK | w.MB_ICONWARNING | w.MB_SETFOREGROUND);
     }
 }
 
@@ -970,21 +949,6 @@ fn copyPath() void {
     _ = w.GlobalUnlock(h);
     if (w.SetClipboardData(w.CF_UNICODETEXT, h) == null) _ = w.GlobalFree(h);
     hide(true);
-}
-
-fn pasteQuery() void {
-    if (w.OpenClipboard(app.hwnd) == 0) return;
-    defer _ = w.CloseClipboard();
-    const h = w.GetClipboardData(w.CF_UNICODETEXT);
-    const mem: [*:0]const u16 = @ptrCast(@alignCast(w.GlobalLock(h) orelse return));
-    defer _ = w.GlobalUnlock(h);
-    for (std.mem.sliceTo(mem, 0)) |c| {
-        if (c == '\r' or c == '\n' or app.qlen >= app.query.len) break;
-        if (c >= 0x20) {
-            app.query[app.qlen] = c;
-            app.qlen += 1;
-        }
-    }
 }
 
 // -- input --------------------------------------------------------------------------
@@ -1019,11 +983,6 @@ fn onKey(vk: usize) bool {
             'E' => openWith(app.cfg.terminal),
             'O' => openFolder(),
             'Y', 'C' => copyPath(),
-            'V' => {
-                pasteQuery();
-                filter();
-                redraw();
-            },
             'R' => {
                 startScan();
                 redraw();
@@ -1066,25 +1025,6 @@ fn rowAt(lparam: w.LPARAM) ?usize {
 
 // -- window procedure ------------------------------------------------------------------
 
-fn prewarm() void {
-    // After logon the first PowerShell start pays for reading and scanning its
-    // runtime. Do that once now, idle priority, so the first terminal doesn't.
-    var arena = std.heap.ArenaAllocator.init(gpa);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const pf = util.env(a, "ProgramFiles") orelse return;
-    const pwsh = util.join(a, &.{ pf, L("PowerShell\\7\\pwsh.exe") }) catch return;
-    if (!util.exists(pwsh)) return;
-    const cmd = std.mem.concatWithSentinel(a, u16, &.{ L("\""), pwsh, L("\" -NoLogo -NonInteractive -Command \"Import-Module PSReadLine; exit\"") }, 0) catch return;
-    var si: w.STARTUPINFOW = .{};
-    var pi: w.PROCESS_INFORMATION = .{};
-    if (w.CreateProcessW(null, cmd, null, null, 0, w.CREATE_NO_WINDOW | w.IDLE_PRIORITY_CLASS, null, null, &si, &pi) != 0) {
-        util.log("prewarm: started pwsh pid {d}", .{pi.dwProcessId});
-        _ = w.CloseHandle(pi.hThread);
-        _ = w.CloseHandle(pi.hProcess);
-    }
-}
-
 fn wndProc(hwnd: w.HWND, msg: w.UINT, wp: w.WPARAM, lp: w.LPARAM) callconv(.winapi) w.LRESULT {
     switch (msg) {
         WM_APP_SHOW => {
@@ -1112,13 +1052,6 @@ fn wndProc(hwnd: w.HWND, msg: w.UINT, wp: w.WPARAM, lp: w.LPARAM) callconv(.wina
         },
         w.WM_DESTROY => {
             w.PostQuitMessage(0);
-            return 0;
-        },
-        w.WM_TIMER => {
-            if (wp == TIMER_PREWARM) {
-                _ = w.KillTimer(hwnd, TIMER_PREWARM);
-                prewarm();
-            }
             return 0;
         },
         w.WM_ACTIVATE => {
@@ -1214,7 +1147,7 @@ fn imeWanted() bool {
     return v.len > 0 and v[0] == '1';
 }
 
-fn runDaemon(show_now: bool, autostart: bool) u8 {
+fn runDaemon(show_now: bool) u8 {
     const mutex = w.CreateMutexW(null, 0, mutex_name);
     if (mutex == null or w.GetLastError() == w.ERROR_ALREADY_EXISTS) {
         if (show_now) signalShow();
@@ -1225,7 +1158,6 @@ fn runDaemon(show_now: bool, autostart: bool) u8 {
     // key). Project names are typed as plain characters; must run before
     // the first window is created.
     if (!imeWanted()) _ = w.ImmDisableIME(0);
-    app.autostart = autostart;
     if (util.env(gpa, "PROJPICK_DEBUG")) |v| app.debug = v.len > 0 and v[0] == '1';
     app.home = util.env(gpa, "USERPROFILE") orelse (util.dupZ(gpa, L("C:\\")) catch return 1);
     app.cfg = loadConfig();
@@ -1254,8 +1186,7 @@ fn runDaemon(show_now: bool, autostart: bool) u8 {
     gpa.free(tsv);
     _ = projectsRoot();
     startScan();
-    if (autostart and app.cfg.prewarm) _ = w.SetTimer(app.hwnd, TIMER_PREWARM, 15_000, null);
-    util.log("daemon {s} started (autostart={})", .{ version, autostart });
+    util.log("daemon {s} started", .{version});
     if (show_now) show();
 
     var m: w.MSG = .{};
@@ -1313,54 +1244,6 @@ fn out(comptime fmt: []const u8, args: anytype) void {
     _ = w.WriteFile(out_handle, text.ptr, @intCast(text.len), &wr, null);
 }
 
-fn selfPath(a: std.mem.Allocator) ![:0]u16 {
-    var buf: [32768]u16 = undefined;
-    const n = w.GetModuleFileNameW(null, &buf, buf.len);
-    if (n == 0) return error.Unexpected;
-    return util.dupZ(a, buf[0..n]);
-}
-
-fn startDetached(exe: [:0]const u16, args: []const u16) bool {
-    const cmd = std.mem.concatWithSentinel(gpa, u16, &.{ L("\""), exe, L("\" "), args }, 0) catch return false;
-    defer gpa.free(cmd);
-    var si: w.STARTUPINFOW = .{};
-    var pi: w.PROCESS_INFORMATION = .{};
-    if (w.CreateProcessW(null, cmd, null, null, 0, w.DETACHED_PROCESS | w.CREATE_NEW_PROCESS_GROUP, null, null, &si, &pi) == 0) return false;
-    _ = w.CloseHandle(pi.hThread);
-    _ = w.CloseHandle(pi.hProcess);
-    return true;
-}
-
-const run_key = L("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-
-fn install() u8 {
-    // Registers this exe (bin\projpick.exe, built by profile-setup) to start at
-    // logon and starts it. bin\ is not tracked by git, so a pull never
-    // collides with the running daemon; setup stops it before rebuilding.
-    const me = selfPath(gpa) catch return 1;
-    var key: w.HKEY = null;
-    if (w.RegOpenKeyExW(w.HKEY_CURRENT_USER, run_key, 0, w.KEY_SET_VALUE, &key) == 0) {
-        const val = std.mem.concatWithSentinel(gpa, u16, &.{ L("\""), me, L("\" --daemon --autostart") }, 0) catch return 1;
-        const bytes = std.mem.sliceAsBytes(val[0 .. val.len + 1]);
-        _ = w.RegSetValueExW(key, L("projpick"), 0, w.REG_SZ, bytes.ptr, @intCast(bytes.len));
-        _ = w.RegCloseKey(key);
-    }
-    if (daemonWindow() == null) _ = startDetached(me, L("--daemon"));
-    out("projpick {s} installed: {f} (starts at logon)\n", .{ version, std.unicode.fmtUtf16Le(me) });
-    return 0;
-}
-
-fn uninstall() u8 {
-    _ = quitDaemon();
-    var key: w.HKEY = null;
-    if (w.RegOpenKeyExW(w.HKEY_CURRENT_USER, run_key, 0, w.KEY_SET_VALUE, &key) == 0) {
-        _ = w.RegDeleteValueW(key, L("projpick"));
-        _ = w.RegCloseKey(key);
-    }
-    out("projpick: removed from logon and stopped\n", .{});
-    return 0;
-}
-
 fn scanCli(print: bool) u8 {
     const home = util.env(gpa, "USERPROFILE") orelse return 1;
     app.home = home;
@@ -1389,18 +1272,11 @@ fn realMain() u8 {
     var argc: i32 = 0;
     const argv = w.CommandLineToArgvW(w.GetCommandLineW(), &argc) orelse return 1;
     var opt_daemon = false;
-    var opt_auto = false;
     var i: usize = 1;
     while (i < @as(usize, @intCast(argc))) : (i += 1) {
         const a = std.mem.sliceTo(argv[i], 0);
         if (util.eqlIgnoreCase(a, L("--daemon"))) {
             opt_daemon = true;
-        } else if (util.eqlIgnoreCase(a, L("--autostart"))) {
-            opt_auto = true;
-        } else if (util.eqlIgnoreCase(a, L("--install"))) {
-            return install();
-        } else if (util.eqlIgnoreCase(a, L("--uninstall"))) {
-            return uninstall();
         } else if (util.eqlIgnoreCase(a, L("--quit"))) {
             return if (quitDaemon()) 0 else 1;
         } else if (util.eqlIgnoreCase(a, L("--scan"))) {
@@ -1408,21 +1284,21 @@ fn realMain() u8 {
         } else if (util.eqlIgnoreCase(a, L("--list"))) {
             return listCli();
         } else if (util.eqlIgnoreCase(a, L("--version"))) {
-            out("projpick {s}\n", .{version});
+            out("project-picker {s}\n", .{version});
             return 0;
         } else if (util.eqlIgnoreCase(a, L("--show"))) {
             // default
         } else {
-            out("usage: projpick [--show|--daemon|--install|--uninstall|--quit|--scan|--list|--version]\n", .{});
+            out("usage: project-picker [--show|--daemon|--quit|--scan|--list|--version]\n", .{});
             return 2;
         }
     }
-    if (opt_daemon) return runDaemon(false, opt_auto);
+    if (opt_daemon) return runDaemon(false);
     if (daemonWindow() != null) {
         signalShow();
         return 0;
     }
-    return runDaemon(true, false);
+    return runDaemon(true);
 }
 
 pub fn main() void {

@@ -74,9 +74,8 @@ Windows Terminal asks before pasting more than one line. Choosing *Paste anyway*
 | <kbd>Backspace</kbd> | Delete a character |
 | <kbd>Ctrl</kbd>+<kbd>W</kbd>, <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> | Delete a word |
 | <kbd>Ctrl</kbd>+<kbd>U</kbd> | Clear the search |
-| <kbd>Ctrl</kbd>+<kbd>V</kbd> | Paste into the search |
 | <kbd>Ctrl</kbd>+<kbd>R</kbd> | Rescan for projects now |
 | <kbd>Esc</kbd> | Close |
 | mouse wheel | Scroll |
 
-To use a different shortcut, see [How the shortcut works](project-picker.md#how-the-shortcut-works).
+To use a different shortcut, change it in PowerToys Keyboard Manager; see [Setting up the shortcut](project-picker.md#setting-up-the-shortcut).

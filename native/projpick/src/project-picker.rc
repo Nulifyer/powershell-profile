@@ -1,0 +1,28 @@
+// Version information and application manifest for project-picker.exe.
+// Keep the version in step with `version` in main.zig.
+
+1 24 "project-picker.manifest"
+
+1 VERSIONINFO
+FILEVERSION 2,1,0,0
+PRODUCTVERSION 2,1,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Project picker"
+            VALUE "FileVersion", "2.1.0"
+            VALUE "InternalName", "project-picker"
+            VALUE "OriginalFilename", "project-picker.exe"
+            VALUE "ProductName", "Project picker"
+            VALUE "ProductVersion", "2.1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END

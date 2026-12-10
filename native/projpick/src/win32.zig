@@ -1,4 +1,4 @@
-//! Minimal Win32 declarations used by projpick. Plain integer types are used
+//! Minimal Win32 declarations used by project-picker. Plain integer types are used
 //! for BOOL/WPARAM/LPARAM so the bindings do not depend on std.os.windows
 //! type churn between Zig releases.
 
@@ -18,7 +18,6 @@ pub const HBRUSH = ?*anyopaque;
 pub const HBITMAP = ?*anyopaque;
 pub const HMONITOR = ?*anyopaque;
 pub const HINSTANCE = ?*anyopaque;
-pub const HKEY = ?*anyopaque;
 pub const HCURSOR = ?*anyopaque;
 pub const COLORREF = u32;
 pub const WCHAR = u16;
@@ -170,6 +169,7 @@ pub const SW_HIDE = 0;
 pub const SW_SHOWNA = 8;
 pub const SW_SHOWNORMAL = 1;
 pub const SW_SHOW = 5;
+pub const SW_SHOWMINNOACTIVE = 7;
 pub const SWP_NOSIZE: UINT = 0x0001;
 pub const SWP_NOMOVE: UINT = 0x0002;
 pub const SWP_NOACTIVATE: UINT = 0x0010;
@@ -217,29 +217,18 @@ pub const FILE_END: DWORD = 2;
 pub const MOVEFILE_REPLACE_EXISTING: DWORD = 1;
 pub const MOVEFILE_WRITE_THROUGH: DWORD = 8;
 
-pub const CREATE_NO_WINDOW: DWORD = 0x08000000;
 pub const CREATE_NEW_CONSOLE: DWORD = 0x00000010;
-pub const DETACHED_PROCESS: DWORD = 0x00000008;
 pub const CREATE_NEW_PROCESS_GROUP: DWORD = 0x00000200;
-pub const CREATE_UNICODE_ENVIRONMENT: DWORD = 0x00000400;
 pub const CREATE_BREAKAWAY_FROM_JOB: DWORD = 0x01000000;
-pub const IDLE_PRIORITY_CLASS: DWORD = 0x00000040;
 pub const BELOW_NORMAL_PRIORITY_CLASS: DWORD = 0x00004000;
 pub const HIGH_PRIORITY_CLASS: DWORD = 0x00000080;
 pub const THREAD_MODE_BACKGROUND_BEGIN: i32 = 0x00010000;
 pub const ERROR_ALREADY_EXISTS: DWORD = 183;
 pub const WAIT_OBJECT_0: DWORD = 0;
 pub const SYNCHRONIZE: DWORD = 0x00100000;
-pub const TOKEN_QUERY: DWORD = 0x0008;
-pub const TOKEN_DUPLICATE: DWORD = 0x0002;
 pub const STD_OUTPUT_HANDLE: DWORD = @bitCast(@as(i32, -11));
 pub const ATTACH_PARENT_PROCESS: DWORD = @bitCast(@as(i32, -1));
 pub const ASFW_ANY: DWORD = @bitCast(@as(i32, -1));
-
-pub const HKEY_CURRENT_USER: HKEY = @ptrFromInt(0x80000001);
-pub const KEY_SET_VALUE: DWORD = 0x0002;
-pub const KEY_QUERY_VALUE: DWORD = 0x0001;
-pub const REG_SZ: DWORD = 1;
 
 pub const CF_UNICODETEXT: UINT = 13;
 pub const GMEM_MOVEABLE: UINT = 0x0002;
@@ -268,7 +257,6 @@ pub const DWMWCP_ROUND: DWORD = 2;
 
 // kernel32
 pub extern "kernel32" fn GetModuleHandleW(name: ?[*:0]const u16) callconv(.winapi) HINSTANCE;
-pub extern "kernel32" fn GetModuleFileNameW(h: HINSTANCE, buf: [*]u16, n: DWORD) callconv(.winapi) DWORD;
 pub extern "kernel32" fn GetCommandLineW() callconv(.winapi) [*:0]u16;
 pub extern "kernel32" fn CreateMutexW(attrs: ?*anyopaque, owner: BOOL, name: [*:0]const u16) callconv(.winapi) HANDLE;
 pub extern "kernel32" fn GetLastError() callconv(.winapi) DWORD;
@@ -336,8 +324,6 @@ pub extern "user32" fn EndPaint(h: HWND, ps: *const PAINTSTRUCT) callconv(.winap
 pub extern "user32" fn GetDC(h: HWND) callconv(.winapi) HDC;
 pub extern "user32" fn ReleaseDC(h: HWND, dc: HDC) callconv(.winapi) i32;
 pub extern "user32" fn FillRect(dc: HDC, r: *const RECT, b: HBRUSH) callconv(.winapi) i32;
-pub extern "user32" fn SetTimer(h: HWND, id: usize, ms: UINT, f: ?*anyopaque) callconv(.winapi) usize;
-pub extern "user32" fn KillTimer(h: HWND, id: usize) callconv(.winapi) BOOL;
 pub extern "user32" fn FindWindowW(cls: ?[*:0]const u16, title: ?[*:0]const u16) callconv(.winapi) HWND;
 pub extern "user32" fn SetWindowTextW(h: HWND, t: [*:0]const u16) callconv(.winapi) BOOL;
 pub extern "user32" fn GetWindowThreadProcessId(h: HWND, pid: ?*DWORD) callconv(.winapi) DWORD;
@@ -356,7 +342,6 @@ pub extern "user32" fn OpenClipboard(h: HWND) callconv(.winapi) BOOL;
 pub extern "user32" fn CloseClipboard() callconv(.winapi) BOOL;
 pub extern "user32" fn EmptyClipboard() callconv(.winapi) BOOL;
 pub extern "user32" fn SetClipboardData(fmt: UINT, h: HANDLE) callconv(.winapi) HANDLE;
-pub extern "user32" fn GetClipboardData(fmt: UINT) callconv(.winapi) HANDLE;
 pub extern "user32" fn AllowSetForegroundWindow(pid: DWORD) callconv(.winapi) BOOL;
 pub extern "user32" fn SetCursor(c: HCURSOR) callconv(.winapi) HCURSOR;
 
@@ -382,13 +367,6 @@ pub extern "dwmapi" fn DwmSetWindowAttribute(h: HWND, attr: DWORD, val: *const a
 pub extern "dwmapi" fn DwmGetWindowAttribute(h: HWND, attr: DWORD, val: *anyopaque, size: DWORD) callconv(.winapi) i32;
 pub extern "shell32" fn ShellExecuteW(h: HWND, op: ?[*:0]const u16, file: [*:0]const u16, params: ?[*:0]const u16, dir: ?[*:0]const u16, show: i32) callconv(.winapi) HINSTANCE;
 pub extern "shell32" fn CommandLineToArgvW(cmd: [*:0]const u16, argc: *i32) callconv(.winapi) ?[*][*:0]u16;
-pub extern "advapi32" fn RegOpenKeyExW(key: HKEY, sub: [*:0]const u16, opts: DWORD, sam: DWORD, out: *HKEY) callconv(.winapi) i32;
-pub extern "advapi32" fn RegSetValueExW(key: HKEY, name: [*:0]const u16, res: DWORD, typ: DWORD, data: [*]const u8, n: DWORD) callconv(.winapi) i32;
-pub extern "advapi32" fn RegDeleteValueW(key: HKEY, name: [*:0]const u16) callconv(.winapi) i32;
-pub extern "advapi32" fn RegCloseKey(key: HKEY) callconv(.winapi) i32;
-pub extern "advapi32" fn OpenProcessToken(proc: HANDLE, access: DWORD, tok: *HANDLE) callconv(.winapi) BOOL;
-pub extern "userenv" fn CreateEnvironmentBlock(env: *?*anyopaque, tok: HANDLE, inherit: BOOL) callconv(.winapi) BOOL;
-pub extern "userenv" fn DestroyEnvironmentBlock(env: ?*anyopaque) callconv(.winapi) BOOL;
 
 pub fn L(comptime s: []const u8) *const [@import("std").unicode.calcUtf16LeLen(s) catch unreachable:0]u16 {
     return @import("std").unicode.utf8ToUtf16LeStringLiteral(s);

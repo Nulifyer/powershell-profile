@@ -66,8 +66,8 @@ function Build-ProfileCache {
             if ($tools.Contains($t)) { break }
         }
     }
-    $projpick = [IO.Path]::Combine($Root, 'bin', 'projpick.exe')
-    if ([IO.File]::Exists($projpick)) { $tools['projpick'] = $projpick }
+    $picker = [IO.Path]::Combine($Root, 'bin', 'project-picker.exe')
+    if ([IO.File]::Exists($picker)) { $tools['project-picker'] = $picker }
 
     # -- Theme ------------------------------------------------------------------
     $theme = $null
@@ -105,7 +105,7 @@ function Build-ProfileCache {
     }
 
     # -- Project picker theme --------------------------------------------------------
-    # bin\projpick.exe (built by profile-setup) reads this on each summon.
+    # bin\project-picker.exe (built by profile-setup) reads this on each summon.
     $pickDir = [IO.Path]::Combine($env:LOCALAPPDATA, 'projpick')
     if ([IO.File]::Exists($colorsJson) -and $palette -and $all[$palette]) {
         $t = $all[$palette]
@@ -176,7 +176,7 @@ function Build-ProfileCache {
     [void]$sb.AppendLine("`$_ppPath = $(& $q ([string]::Join(';', $pathList)))")
     [void]$sb.AppendLine("`$_ppGitUsrBin = $(if ($hasGitUsrBin) { & $q $gitUsrBin } else { '$null' })")
     [void]$sb.AppendLine('$_ppTools = @{')
-    foreach ($k in $tools.Keys) { [void]$sb.AppendLine("    $k = $(& $q $tools[$k])") }
+    foreach ($k in $tools.Keys) { [void]$sb.AppendLine("    $(& $q $k) = $(& $q $tools[$k])") }
     [void]$sb.AppendLine('}')
     if ($theme) {
         [void]$sb.AppendLine('$_ppTheme = @{')
@@ -202,7 +202,7 @@ function Build-ProfileCache {
     if ($tools.Contains('btop4win')) { $all.Add(@('btop', 'btop4win')) }
     if (-not $tools.Contains('eza')) { $all.Add(@('ll', 'Get-ChildItem')); $all.Add(@('la', 'Get-ChildItem')) }
     $all.Add(@('pu', 'profile-update'))
-    if ($tools.Contains('projpick')) { $all.Add(@('projpick', $tools['projpick'])) }
+    if ($tools.Contains('project-picker')) { $all.Add(@('project-picker', $tools['project-picker'])) }
     $unaliases = [System.Collections.Generic.List[string]]@('pwd', 'curl')
     if (-not $hasGitUsrBin) { $unaliases.Add('sort'); $unaliases.Add('diff') }
     if ($tools.Contains('eza')) { $unaliases.Add('ls'); $unaliases.Add('tree') }

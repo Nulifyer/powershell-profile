@@ -45,8 +45,8 @@ git clone https://github.com/Nulifyer/powershell-profile.git "$HOME\Documents\Po
 ```
 
 Open a new terminal. Setup runs once before the first prompt: tick the tools
-you want and it does the rest, including building the project picker and
-setting up its shortcut in [PowerToys](https://learn.microsoft.com/windows/powertoys/).
+you want and it does the rest, including building the project picker. It
+then shows you how to add the picker's shortcut in [PowerToys](https://learn.microsoft.com/windows/powertoys/).
 See [Getting started](docs/getting-started.md) for a walkthrough.
 
 ![The setup checklist](docs/images/setup.png)

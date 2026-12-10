@@ -9,8 +9,7 @@ Measured in a Windows 11 25H2 virtual machine (4 cores, Defender real-time prote
 | | Previous version | Now | PowerShell with no profile |
 |---|---|---|---|
 | New terminal, median (p90) | 1,269 ms (1,287) | **602 ms** (680) | 385 ms |
-| First terminal after a reboot | 6.4 – 7.8 s | **0.72 – 0.77 s** | |
-| ...if the picker's prewarm is turned off | | 1.5 – 1.8 s | |
+| First terminal after a reboot | 6.4 – 7.8 s | **1.5 – 1.8 s** | |
 | First command after the prompt | 75 ms | 78 ms | 650 ms |
 | A keystroke | 2 ms | 2 ms | 2 ms |
 
@@ -25,7 +24,7 @@ About 385 ms of every start is PowerShell itself. The profile adds about 200 ms 
 | Shortcut → window visible and focused, idle | 516 – 707 ms | **52 ms** mean, focused in 28 of 30 |
 | Keystroke → filtered list | | **5.2 ms** median, 8.2 ms p99 |
 
-The shortcut goes through PowerToys Keyboard Manager (see [How the shortcut works](project-picker.md#how-the-shortcut-works)), measured in a VM without a GPU. An earlier version registered its own hotkey and opened in 3.3 ms, but endpoint protection flagged it as a keylogger.
+The shortcut goes through PowerToys Keyboard Manager (see [Setting up the shortcut](project-picker.md#setting-up-the-shortcut)), measured in a VM without a GPU. An earlier version registered its own hotkey and opened in 3.3 ms, but endpoint protection flagged it as a keylogger.
 
 The harness that produced these numbers is in [`bench/`](../bench/README.md).
 
@@ -40,8 +39,6 @@ The harness that produced these numbers is in [`bench/`](../bench/README.md).
 **A startup cache.** Everything slow to find out is worked out once and saved in `%LOCALAPPDATA%\pwsh-profile\cache.ps1`: where your tools are, theme colors, script commands, the full PATH. Each start only checks a handful of file dates to confirm nothing changed. A `git pull`, a theme change or a new tool updates it automatically; `profile-rebuild` forces it.
 
 **Background updates.** The weekly update check runs in a separate low-priority process, and its message shows at a later prompt.
-
-**A warm first start.** After you sign in, the project picker starts PowerShell once in the background, at idle priority. Windows then has the PowerShell runtime cached and already scanned, so your first terminal of the day opens like any other. Turn it off with `prewarm=0` in the [picker settings](project-picker.md#settings).
 
 ## Checking your own machine
 

@@ -42,7 +42,7 @@ followed by a checklist:
 
 What's in the list:
 
-- **Project picker**: the <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> project switcher. Setup builds it from source; the first build downloads Zig (about 100 MB, once) and takes about a minute.
+- **Project picker**: the <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> project switcher. Setup builds it from source; the first build installs Zig with winget (about 100 MB, once) and takes about a minute. You add its shortcut in PowerToys yourself; setup prints the steps.
 - **Tools on user PATH**: only matters if winget can't create command links on your machine (common on company laptops). It's pre-ticked when that's the case. See [Setup and tools](setup.md#winget-on-locked-down-machines).
 - **Tools**: optional command-line tools you don't have yet, installed with winget. The ones the profile uses directly (fzf, fd, ripgrep, eza, bat, git) are pre-ticked.
 - **Cleanup**: leftovers from older versions of this profile that might still be yours, such as an old "VSCode Projects" Start menu folder.
@@ -50,8 +50,11 @@ What's in the list:
 After you press Enter, setup works through the list and prints one line per step:
 
 ```
-  ok   Built bin\projpick.exe
-  ok   Project picker ready (Ctrl+Alt+P)
+  ok   Built bin\project-picker.exe
+  ok   Project picker built (no shortcut yet)
+       To open the picker with Ctrl+Alt+P, add a shortcut in PowerToys:
+         1. Open PowerToys Settings > Keyboard Manager and turn it on
+         ...
   ok   Installed fzf
   ok   Setup finished in 64.2 s
 ```
@@ -93,7 +96,7 @@ shows the full checklist again with your current choices, including tools you de
 
 ## Uninstalling
 
-1. Run `profile-setup`, untick **Project picker** and **Tools on user PATH**, and press Enter. This removes the picker from startup and takes out only the PATH entries setup added.
+1. Run `profile-setup`, untick **Project picker** and **Tools on user PATH**, and press Enter. This stops and deletes the picker and takes out only the PATH entries setup added.
 2. Delete the profile folder (`Split-Path $PROFILE`).
 3. Delete `%LOCALAPPDATA%\pwsh-profile`, `%LOCALAPPDATA%\projpick` and `%APPDATA%\projpick`.
 

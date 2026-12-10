@@ -4,7 +4,7 @@ Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> in any app to open a list of e
 
 ![The project picker](images/project-picker.png)
 
-The shortcut runs through [PowerToys](https://learn.microsoft.com/windows/powertoys/) Keyboard Manager, which `profile-setup` sets up for you (see [How the shortcut works](#how-the-shortcut-works)). The picker opens in about 50 ms.
+The shortcut runs through [PowerToys](https://learn.microsoft.com/windows/powertoys/) Keyboard Manager. You add it there once; `profile-setup` prints the steps (see [Setting up the shortcut](#setting-up-the-shortcut)). The picker opens in about 50 ms.
 
 ## Opening projects
 
@@ -46,10 +46,10 @@ When two projects share a name, <kbd>Tab</kbd> offers their full paths.
 Settings live in `%APPDATA%\projpick\config.ini`. The picker creates the file, with every option commented out, the first time it starts. After changing it, restart the picker:
 
 ```powershell
-projpick --quit; projpick
+project-picker --quit; project-picker
 ```
 
-(`projpick` is available as a command in the shell; the program itself is `bin\projpick.exe` in the profile folder. It starts automatically at sign-in.)
+(`project-picker` is available as a command in the shell; the program itself is `bin\project-picker.exe` in the profile folder. It starts the first time you press the shortcut. Setup also starts it after each build, unless setup is running as administrator.)
 
 | Setting | Default | Meaning |
 |---------|---------|---------|
@@ -61,7 +61,6 @@ projpick --quit; projpick
 | `font_size` | `15` | Font size in pixels at 100% scaling |
 | `rows` | `10` | Visible rows |
 | `monitor` | `cursor` | Where to open: `cursor`, `active` (the focused window's monitor) or `primary` |
-| `prewarm` | `1` | After sign-in, start PowerShell once in the background so your first terminal opens fast. `0` turns it off |
 | `priority` | `normal` | `high` runs the picker at high priority. Measurements showed no benefit, so it's off by default |
 
 Colors follow your [theme](themes.md) automatically.
@@ -70,27 +69,38 @@ Colors follow your [theme](themes.md) automatically.
 
 | Command | Description |
 |---------|-------------|
-| `projpick` | Show the picker (starts it if it isn't running) |
-| `projpick --quit` | Stop it until the next sign-in |
-| `projpick --install` | Start it at sign-in and start it now (setup does this) |
-| `projpick --uninstall` | Stop it and remove it from sign-in |
-| `projpick --scan` | Search for projects now and print a summary |
-| `projpick --list` | Print the project list (`name<TAB>path`) |
-| `projpick --version` | Print the version |
+| `project-picker` | Show the picker (starts it if it isn't running) |
+| `project-picker --quit` | Stop it until the next press of the shortcut |
+| `project-picker --daemon` | Start it in the background without showing it |
+| `project-picker --scan` | Search for projects now and print a summary |
+| `project-picker --list` | Print the project list (`name<TAB>path`) |
+| `project-picker --version` | Print the version |
 
-To turn the picker off for good, untick **Project picker** in `profile-setup`.
+To turn the picker off for good, untick **Project picker** in `profile-setup`, then remove its shortcut in PowerToys.
 
-## How the shortcut works
+## Setting up the shortcut
 
-`projpick.exe` doesn't watch the keyboard: it has no global hotkey, no keyboard hook, and never simulates key presses. Endpoint protection such as CrowdStrike treats those as signs of a keylogger. PowerToys Keyboard Manager, which is signed by Microsoft, owns the shortcut instead.
+`project-picker.exe` doesn't watch the keyboard: it has no global hotkey, no keyboard hook, and never simulates key presses. Endpoint protection such as CrowdStrike treats those as signs of a keylogger. PowerToys Keyboard Manager, which is signed by Microsoft, owns the shortcut instead.
 
-When you tick **Project picker**, `profile-setup`:
+The picker also avoids other things endpoint protection looks for. It:
 
-1. installs PowerToys with winget if it's missing;
-2. turns on Keyboard Manager if it's off (PowerToys only reads that setting when it starts, so setup restarts it once);
-3. adds a Keyboard Manager shortcut: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> → **Start App** `bin\projpick.exe`, **Args** `--show`, **If running** **Show Window**. Your other remaps are kept.
+- never writes the registry or registers itself to start at sign-in;
+- never starts a hidden shell. Programs it opens get a normal window; a `.cmd` or `.bat` editor command without a matching `.exe` runs in a minimized console;
+- never reads the clipboard. <kbd>Ctrl</kbd>+<kbd>Y</kbd> only writes the project path to it;
+- carries version information and an application manifest, like any installed program.
 
-To use different keys, change the shortcut's keys in PowerToys Settings > Keyboard Manager. Setup keeps the keys you choose. Unticking **Project picker** removes the shortcut.
+Setup doesn't change PowerToys settings for you. Until the shortcut exists, `profile-setup` prints these steps after it builds the picker:
+
+1. Install PowerToys if you don't have it: `winget install Microsoft.PowerToys`.
+2. Open PowerToys Settings > **Keyboard Manager** and turn it on.
+3. Select **Remap a shortcut** > **Add shortcut remapping**.
+4. **Shortcut**: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> (or any keys you like). **Action**: **Start App**.
+5. **App**: `bin\project-picker.exe` in the profile folder (setup prints the full path).
+6. **Args**: `--show`. **If running**: **Show Window**.
+
+**If running: Show Window** matters: PowerToys then brings the running picker to the front instead of starting a second copy.
+
+If you set up the shortcut before the picker was renamed, it still points at `bin\projpick.exe`. Setup notices and tells you to change its **App** to `bin\project-picker.exe`.
 
 Limits that come from PowerToys:
 
@@ -101,13 +111,23 @@ Limits that come from PowerToys:
 ## If Ctrl+Alt+P doesn't work
 
 - **PowerToys isn't running.** Start it, and turn on **Run at startup** in PowerToys > General.
-- **Another remap already uses <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>.** Setup says so and leaves it alone. Give the picker other keys in Keyboard Manager: **Start App**, **App** `bin\projpick.exe` in the profile folder, **Args** `--show`, **If running** **Show Window**.
-- **The picker isn't running.** Run `projpick`. If it doesn't stay running, check `%LOCALAPPDATA%\projpick\projpick.log`.
+- **The shortcut isn't set up, or points at the old `bin\projpick.exe`.** Run `profile-setup`; it prints the steps. See [Setting up the shortcut](#setting-up-the-shortcut).
+- **Another remap already uses <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>.** Give the picker other keys in Keyboard Manager.
+- **A project doesn't open, and the picker says it couldn't start the command.** The picker uses the PATH it started with, so an editor installed since then isn't found. Run `project-picker --quit`, then press the shortcut again. (`profile-setup` restarts the picker for you.)
+- **The picker was started from an administrator terminal.** It then runs as administrator, Windows blocks the shortcut from reaching it, and everything it opens runs as administrator too. Run `project-picker --quit` in an administrator terminal, then press the shortcut.
+- **The picker doesn't open.** Run `project-picker`. If it doesn't stay running, check `%LOCALAPPDATA%\projpick\projpick.log`.
 - **It isn't installed.** Run `profile-setup` and tick **Project picker**.
 
 Shortcuts never work on the sign-in screen, the lock screen, or a UAC prompt; Windows doesn't allow it.
 
 ## Why it's fast
 
-- The window is created once at sign-in and is only shown and hidden. Opening it doesn't start a program or a terminal, and the list is already in memory.
+- The picker stays running after it first starts. Its window is created once and is only shown and hidden, so opening it doesn't start a program or a terminal, and the list is already in memory. The first press after sign-in starts it, which takes a little longer.
 - The background search runs at low CPU and disk priority, so it never competes with you.
+
+## Starting at sign-in
+
+The picker doesn't start itself at sign-in. If you want it running before the first press, add it to your Startup folder yourself:
+
+1. Press <kbd>Win</kbd>+<kbd>R</kbd>, type `shell:startup`, and press <kbd>Enter</kbd>.
+2. Create a shortcut there to `bin\project-picker.exe` in the profile folder, with the argument `--daemon`.

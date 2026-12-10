@@ -2,7 +2,7 @@
 #.HELP Usage: profile-setup [--auto] [--rebuild]
 #.HELP
 #.HELP Sets up and maintains everything the profile needs outside the repo:
-#.HELP builds the project picker (bin\projpick.exe), offers optional CLI tools,
+#.HELP builds the project picker (bin\project-picker.exe), offers optional CLI tools,
 #.HELP and cleans up files left by older versions.
 #.HELP
 #.HELP The profile runs this automatically (--auto) in the first terminal after
@@ -32,16 +32,12 @@ $StateFile = [IO.Path]::Combine($StateDir, 'setup.json')
 $CommitFile = [IO.Path]::Combine($StateDir, 'setup-commit.txt')
 [void][IO.Directory]::CreateDirectory($StateDir)
 
-# Zig version projpick is written against. Zig's standard library changes
-# between releases, so an installed zig is used only when it is 0.17.x;
-# otherwise this exact build is downloaded (checksum-verified) into
-# %LOCALAPPDATA%\pwsh-profile\zig. Bump together with native\projpick.
+# Zig version the project picker is written against. Zig's standard library changes
+# between releases, so only a 0.17.x zig is used. When none is installed,
+# setup installs this version with winget (it never downloads Zig itself).
+# Bump together with native\projpick.
 $ZigVersion = '0.17.1'
 $ZigSeries = '0.17.'
-$ZigUrl = 'https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip'
-# Mirror override for networks that block ziglang.org (the checksum still applies).
-if ($env:PWSH_PROFILE_ZIG_URL) { $ZigUrl = $env:PWSH_PROFILE_ZIG_URL }
-$ZigSha256 = 'b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e'
 
 # -- helpers -------------------------------------------------------------------
 
@@ -88,9 +84,10 @@ function Save-State($s) {
 }
 
 function Get-SourceHash {
+    # Everything the build reads: Zig sources, the resource script and the manifest.
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $src = [IO.Path]::Combine($Root, 'native', 'projpick', 'src')
-    foreach ($f in ([IO.Directory]::GetFiles($src, '*.zig') | Sort-Object)) {
+    foreach ($f in ([IO.Directory]::GetFiles($src) | Sort-Object)) {
         $b = [IO.File]::ReadAllBytes($f)
         [void]$sha.TransformBlock($b, 0, $b.Length, $null, 0)
     }
@@ -99,103 +96,119 @@ function Get-SourceHash {
 }
 
 function Get-Zig {
+    <# A zig $ZigSeries`x, installed with winget when missing. Returns @{ Exe; Version }. #>
+    $fix = "Install Zig $ZigVersion with: winget install -e --id zig.zig --version $ZigVersion"
     $installed = Find-ToolExe 'zig.exe'
     if ($installed) {
-        $v = (& $installed version 2>$null | Select-Object -First 1)
-        if ("$v".StartsWith($ZigSeries)) { return @{ Exe = $installed; Version = "$v".Trim() } }
-        Write-Step info "zig $v on PATH is not $ZigSeries`x; using a private Zig $ZigVersion"
+        $v = "$(& $installed version 2>$null | Select-Object -First 1)".Trim()
+        if ($v.StartsWith($ZigSeries)) { return @{ Exe = $installed; Version = $v } }
+        throw "zig $v ($installed) is not $ZigSeries`x, which the project picker needs. $fix (uninstall the other version first if winget installed it), then run profile-setup."
     }
-    $dir = [IO.Path]::Combine($StateDir, 'zig', "zig-x86_64-windows-$ZigVersion")
-    $exe = [IO.Path]::Combine($dir, 'zig.exe')
-    if ([IO.File]::Exists($exe)) { return @{ Exe = $exe; Version = $ZigVersion } }
-
-    $zip = [IO.Path]::Combine($StateDir, "zig-$ZigVersion.zip")
-    Write-Step run "Downloading Zig $ZigVersion (100 MB, one time)"
-    $old = $ProgressPreference
-    $ProgressPreference = 'SilentlyContinue' # the progress bar slows downloads considerably
-    try {
-        Invoke-WebRequest -UseBasicParsing -Uri $ZigUrl -OutFile $zip
-    } finally { $ProgressPreference = $old }
-    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
-    if ($hash -ne $ZigSha256.ToUpperInvariant()) {
-        Remove-Item -LiteralPath $zip -Force
-        throw "Zig download checksum mismatch ($hash)"
-    }
-    Write-Step run 'Extracting Zig'
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $parent = [IO.Path]::Combine($StateDir, 'zig')
-    [void][IO.Directory]::CreateDirectory($parent)
-    $stage = [IO.Path]::Combine($parent, ".extract-$PID")
-    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $stage, $true)
-    $inner = [IO.Directory]::GetDirectories($stage)[0]
-    if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
-    [IO.Directory]::Move($inner, $dir)
-    [IO.Directory]::Delete($stage, $true)
-    Remove-Item -LiteralPath $zip -Force
-    # Older private Zig versions are no longer needed
-    foreach ($d in [IO.Directory]::GetDirectories($parent)) {
-        if ($d -ne $dir) { try { [IO.Directory]::Delete($d, $true) } catch {} }
-    }
-    return @{ Exe = $exe; Version = $ZigVersion }
+    $winget = Find-ToolExe 'winget.exe'
+    if (-not $winget) { throw "Zig $ZigSeries`x is not installed and winget is not available. $fix, or install it from ziglang.org, then run profile-setup." }
+    Write-Step run "Installing Zig $ZigVersion with winget (about 100 MB, one time)"
+    & $winget install -e --id zig.zig --version $ZigVersion --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Host
+    # 0 = installed; -1978335189 (0x8A15002B) = already installed / no applicable upgrade
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) { throw "winget could not install Zig (exit $LASTEXITCODE). $fix, then run profile-setup." }
+    $installed = Find-ToolExe 'zig.exe'
+    if (-not $installed) { throw "winget installed Zig but zig.exe was not found. Open a new terminal and run profile-setup." }
+    $v = "$(& $installed version 2>$null | Select-Object -First 1)".Trim()
+    if (-not $v.StartsWith($ZigSeries)) { throw "zig $v ($installed) is not $ZigSeries`x. $fix, then run profile-setup." }
+    Write-Step ok "Installed Zig $v"
+    return @{ Exe = $installed; Version = $v }
 }
 
-$ProjpickExe = [IO.Path]::Combine($Root, 'bin', 'projpick.exe')
-
-function Install-Projpick([hashtable]$State, [bool]$Force) {
-    # The shortcut belongs to PowerToys Keyboard Manager; projpick has no
-    # global hotkey of its own (see Scripts\_lib\PowerToys.ps1).
-    $pt = Find-PowerToys
-    if (-not $pt) {
-        Write-Step run 'Installing PowerToys (the picker shortcut runs through its Keyboard Manager)'
-        $pt = Install-PowerToys
-        if (-not $pt) { throw 'PowerToys is not installed and winget could not install it. Install PowerToys, then run profile-setup.' }
-        Write-Step ok 'Installed PowerToys'
+function Start-ProjectPicker {
+    <#
+    (Re)starts the resident picker so it runs the current build and sees the
+    current PATH: it launches editors through its own PATH, and tools this
+    setup just installed aren't in this shell's copy yet.
+    #>
+    & $PickerExe --quit | Out-Null
+    # From an elevated terminal the picker would run as administrator: every
+    # editor and terminal it opens would too, and Windows would block the
+    # (non-elevated) PowerToys shortcut from signalling it. Leave it stopped;
+    # the first press of the shortcut starts it normally.
+    if ([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Write-Step info 'Not starting the picker from an elevated terminal; the shortcut starts it.'
+        return
     }
+    $saved = $env:PATH
+    try {
+        $env:PATH = [string]::Join(';', (Get-ToolSearchDirs))
+        Start-Process -FilePath $PickerExe -ArgumentList '--daemon'
+    } finally { $env:PATH = $saved }
+}
 
+$PickerExe = [IO.Path]::Combine($Root, 'bin', 'project-picker.exe')
+
+function Write-PickerShortcutSteps([string]$Status) {
+    # Setup never changes PowerToys settings; it tells you what to add.
+    if ($Status -eq 'old') {
+        Write-Step info 'Your PowerToys shortcut still runs bin\projpick.exe, which is now bin\project-picker.exe.'
+        Write-Step info 'In PowerToys Settings > Keyboard Manager > Remap a shortcut, change the shortcut''s App to:'
+        Write-Step info "    $PickerExe"
+        return
+    }
+    Write-Step info "To open the picker with $PickerKeysText, add a shortcut in PowerToys:"
+    $steps = [System.Collections.Generic.List[string]]::new()
+    if (-not (Find-PowerToys)) { $steps.Add('Install PowerToys: winget install Microsoft.PowerToys') }
+    $steps.Add('Open PowerToys Settings > Keyboard Manager and turn it on')
+    $steps.Add('Remap a shortcut > Add shortcut remapping')
+    $steps.Add("Shortcut: $PickerKeysText (or any keys you like). Action: Start App")
+    $steps.Add("App: $PickerExe")
+    $steps.Add('Args: --show. If running: Show Window')
+    for ($i = 0; $i -lt $steps.Count; $i++) { Write-Step info "  $($i + 1). $($steps[$i])" }
+}
+
+function Install-ProjectPicker([hashtable]$State, [bool]$Force) {
     $hash = Get-SourceHash
-    if ($Force -or -not [IO.File]::Exists($ProjpickExe) -or $State.projpick.sourceHash -ne $hash) {
+    if ($Force -or -not [IO.File]::Exists($PickerExe) -or $State.projpick.sourceHash -ne $hash) {
         $zig = Get-Zig
-        if ([IO.File]::Exists($ProjpickExe)) { & $ProjpickExe --quit | Out-Null }
+        if ([IO.File]::Exists($PickerExe)) { & $PickerExe --quit | Out-Null }
         Write-Step run "Building project picker with Zig $($zig.Version)"
         $src = [IO.Path]::Combine($Root, 'native', 'projpick', 'src', 'main.zig')
         $cache = [IO.Path]::Combine($StateDir, 'zig-cache')
         [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($Root, 'bin'))
-        $out = & $zig.Exe build-exe $src -target x86_64-windows-gnu -O ReleaseFast --subsystem windows -fstrip `
-            --name projpick "-femit-bin=$ProjpickExe" --cache-dir "$cache\local" --global-cache-dir "$cache\global" 2>&1
+        $rc = [IO.Path]::Combine($Root, 'native', 'projpick', 'src', 'project-picker.rc')
+        $out = & $zig.Exe build-exe $src $rc -target x86_64-windows-gnu -O ReleaseFast --subsystem windows -fstrip `
+            --name project-picker "-femit-bin=$PickerExe" --cache-dir "$cache\local" --global-cache-dir "$cache\global" 2>&1
         if ($LASTEXITCODE -ne 0) { throw "zig build failed:`n$($out -join "`n")" }
-        foreach ($junk in 'projpick.pdb', 'projpick.lib') { Remove-Item -LiteralPath ([IO.Path]::Combine($Root, 'bin', $junk)) -ErrorAction SilentlyContinue }
+        foreach ($junk in 'project-picker.pdb', 'project-picker.lib') { Remove-Item -LiteralPath ([IO.Path]::Combine($Root, 'bin', $junk)) -ErrorAction SilentlyContinue }
         $State.projpick.sourceHash = $hash
         $State.projpick.zig = $zig.Version
-        Write-Step ok 'Built bin\projpick.exe'
+        Write-Step ok 'Built bin\project-picker.exe'
     }
-    # Registers bin\projpick.exe to start at logon and starts it if needed.
-    $null = & $ProjpickExe --install
+    # Start it now so the first press is fast. It is not registered to start
+    # at sign-in; the first press after sign-in starts it.
+    Start-ProjectPicker
 
-    # The remap goes in first, so a PowerToys restart below loads it.
-    $shortcut = Set-PickerShortcut -Exe $ProjpickExe
-    $kbm = Enable-KeyboardManager -PowerToysExe $pt
-    switch ($kbm) {
-        'enabled' { Write-Step ok 'Turned on PowerToys Keyboard Manager' }
-        'enabled-restarted' { Write-Step ok 'Turned on PowerToys Keyboard Manager (PowerToys restarted)' }
+    # The shortcut belongs to PowerToys Keyboard Manager, set up by you; the
+    # picker has no global hotkey of its own (see Scripts\_lib\PowerToys.ps1).
+    $shortcut = Get-PickerShortcut -Exe $PickerExe -OldNames 'projpick.exe'
+    if ($shortcut -ne 'set') {
+        Write-Step ok 'Project picker built (no shortcut yet)'
+        Write-PickerShortcutSteps $shortcut
+        return
     }
-    if ($shortcut -eq 'conflict') {
-        Write-Step fail "$PickerKeysText already has another action in PowerToys Keyboard Manager"
-        Write-Step info "Add a Start App shortcut for $ProjpickExe there (Args: --show, If running: Show Window), then run profile-setup."
-    } else {
-        Write-Step ok "Project picker ready ($PickerKeysText, through PowerToys)"
+    Write-Step ok 'Project picker ready (shortcut set in PowerToys)'
+    if (-not (Test-KeyboardManagerEnabled)) {
+        Write-Step info 'Keyboard Manager is off, so the shortcut does nothing. Turn it on in PowerToys Settings > Keyboard Manager.'
     }
     if (-not (Test-PowerToysStartsAtLogon)) {
         Write-Step info 'PowerToys does not start at sign-in, so the shortcut stops after a restart. Turn on "Run at startup" in PowerToys > General.'
     }
 }
 
-function Uninstall-Projpick {
-    if ([IO.File]::Exists($ProjpickExe)) {
-        $null = & $ProjpickExe --uninstall
-        if ((Set-PickerShortcut -Exe $ProjpickExe -Remove) -eq 'removed') { Write-Step ok 'Removed the picker shortcut from PowerToys' }
-        Remove-Item -LiteralPath $ProjpickExe -Force -ErrorAction SilentlyContinue
+function Uninstall-ProjectPicker {
+    if ([IO.File]::Exists($PickerExe)) {
+        & $PickerExe --quit | Out-Null
+        Remove-Item -LiteralPath $PickerExe -Force -ErrorAction SilentlyContinue
     }
-    Write-Step ok 'Project picker removed from logon'
+    Write-Step ok 'Project picker removed'
+    if ((Get-PickerShortcut -Exe $PickerExe) -eq 'set') {
+        Write-Step info 'Its shortcut is still in PowerToys. Remove it in PowerToys Settings > Keyboard Manager > Remap a shortcut.'
+    }
 }
 
 # -- cleanups of things older versions left behind -----------------------------
@@ -217,6 +230,33 @@ $Cleanups = @(
             Remove-Item "$env:LOCALAPPDATA\projpick\projpick.exe" -Force
         }
         Label = 'Old projpick copy in %LOCALAPPDATA% (now runs from bin\)'
+    }
+    @{
+        # The picker was bin\projpick.exe and registered itself in the
+        # HKCU Run key. It is now bin\project-picker.exe and never touches the
+        # registry, so this removes the old exe and the Run value it added.
+        Id = 'projpick-renamed'; Ask = $false
+        Applies = {
+            [IO.File]::Exists([IO.Path]::Combine($Root, 'bin', 'projpick.exe')) -or
+            $null -ne (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'projpick' -ErrorAction SilentlyContinue)
+        }
+        Run = {
+            $old = [IO.Path]::Combine($Root, 'bin', 'projpick.exe')
+            if ([IO.File]::Exists($old)) {
+                & $old --quit | Out-Null
+                Remove-Item -LiteralPath $old -Force
+            }
+            Remove-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'projpick' -ErrorAction SilentlyContinue
+        }
+        Label = 'Old bin\projpick.exe and its sign-in entry (now bin\project-picker.exe)'
+    }
+    @{
+        # Setup used to download its own copy of Zig; it now installs Zig
+        # with winget instead.
+        Id = 'private-zig-copy'; Ask = $false
+        Applies = { [IO.Directory]::Exists([IO.Path]::Combine($StateDir, 'zig')) }
+        Run = { [IO.Directory]::Delete([IO.Path]::Combine($StateDir, 'zig'), $true) }
+        Label = 'Private Zig copy in %LOCALAPPDATA%\pwsh-profile\zig (Zig now comes from winget)'
     }
     @{
         Id = 'vscode-projects-startmenu'; Ask = $true
@@ -266,19 +306,12 @@ try {
     $haveWinget = [bool](Find-ToolExe 'winget.exe' $search)
     $items = [System.Collections.Generic.List[hashtable]]::new()
 
-    # New key: the picker now goes through PowerToys (installs it, restarts it
-    # once), so earlier answers are asked again.
     $pickKey = 'component:projpick-powertoys'
     $pickDecision = $state.decisions[$pickKey]
     $pickItems = @()
     if (-not $auto -or -not $pickDecision) {
-        $havePowerToys = [bool](Find-PowerToys)
-        $canPick = $havePowerToys -or $haveWinget
-        $pickDetail = "Ctrl+Alt+P from anywhere through PowerToys Keyboard Manager; builds bin\projpick.exe (downloads Zig $ZigVersion if needed)"
-        if (-not $havePowerToys) { $pickDetail += $(if ($haveWinget) { '; installs PowerToys with winget' } else { ' — needs PowerToys (install it, or App Installer for winget)' }) }
-        $pickDetail += $(if ($havePowerToys) { '; turns on Keyboard Manager, restarting PowerToys once if needed' } else { '' })
-        $pickItems += @{ Key = $pickKey; Label = 'Project picker'; Checked = ($pickDecision -ne 'off' -and $canPick); Disabled = -not $canPick
-            Detail = $pickDetail }
+        $pickItems += @{ Key = $pickKey; Label = 'Project picker'; Checked = ($pickDecision -ne 'off')
+            Detail = "Ctrl+Alt+P from anywhere through a PowerToys shortcut you add (setup shows how); builds bin\project-picker.exe (installs Zig $ZigVersion with winget if needed)" }
     }
 
     $pathKey = 'component:winget-path'
@@ -363,9 +396,9 @@ try {
     $pick = $state.decisions[$pickKey]
     try {
         if ($pick -eq 'on') {
-            Install-Projpick $state ([bool]$parsed.Rebuild)
-        } elseif ($pick -eq 'off' -and [IO.File]::Exists($ProjpickExe)) {
-            Uninstall-Projpick
+            Install-ProjectPicker $state ([bool]$parsed.Rebuild)
+        } elseif ($pick -eq 'off' -and [IO.File]::Exists($PickerExe)) {
+            Uninstall-ProjectPicker
         }
     } catch {
         Write-Step fail "Project picker: $($_.Exception.Message)"

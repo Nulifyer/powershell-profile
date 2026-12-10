@@ -48,8 +48,8 @@ When a new version stops using something an older one created, add an entry to `
 Setup builds it automatically. While working on it:
 
 ```powershell
-native\projpick\build.ps1     # tests + bin\projpick.exe (needs Zig 0.17)
-projpick --quit; projpick     # restart with the new build
+native\projpick\build.ps1                 # tests + bin\project-picker.exe (needs Zig 0.17)
+project-picker --quit; project-picker     # restart with the new build
 ```
 
-`./native/projpick/build.sh` cross-compiles the same exe from Linux or macOS. When moving to a new Zig version, update `$ZigVersion`, `$ZigUrl` and `$ZigSha256` at the top of `Scripts\setup.ps1`.
+`./native/projpick/build.sh` cross-compiles the same exe from Linux or macOS. When moving to a new Zig version, update `$ZigVersion` and `$ZigSeries` at the top of `Scripts\setup.ps1` (the version must exist in winget as `zig.zig`).

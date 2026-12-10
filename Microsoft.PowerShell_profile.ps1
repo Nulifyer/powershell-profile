@@ -57,7 +57,7 @@ _tm 'environment'
 # SETUP (once per repo commit)
 #-------------------------------------------------------------------------------
 # After a fresh clone or a `git pull`, the first interactive terminal runs
-# Scripts\setup.ps1 (`profile-setup`): it builds bin\projpick.exe, offers
+# Scripts\setup.ps1 (`profile-setup`): it builds bin\project-picker.exe, offers
 # optional tools, and cleans up after older versions. The check reads the
 # commit from .git directly (two small files, no git process).
 # Set PWSH_PROFILE_NO_SETUP=1 to skip it.
@@ -432,15 +432,15 @@ if ($_ppTools.bat) {
 }
 
 #-------------------------------------------------------------------------------
-# PROJECTS (z, zi, zopen) — shares the index kept by bin\projpick.exe
+# PROJECTS (z, zi, zopen) — shares the index kept by bin\project-picker.exe
 #-------------------------------------------------------------------------------
 
 $_ppProjectIndex = [IO.Path]::Combine($env:LOCALAPPDATA, 'projpick', 'projects.tsv')
 
 function _ppProjectList {
-    # name<TAB>path per line; projpick keeps it fresh in the background
-    if (-not [IO.File]::Exists($_ppProjectIndex) -and $_ppTools.projpick) {
-        & $_ppTools.projpick --scan | Out-Null
+    # name<TAB>path per line; the project picker keeps it fresh in the background
+    if (-not [IO.File]::Exists($_ppProjectIndex) -and $_ppTools['project-picker']) {
+        & $_ppTools['project-picker'] --scan | Out-Null
     }
     if (-not [IO.File]::Exists($_ppProjectIndex)) { return }
     foreach ($l in [IO.File]::ReadAllLines($_ppProjectIndex)) {
