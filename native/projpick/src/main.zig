@@ -846,7 +846,31 @@ fn siblingExe(a: std.mem.Allocator, script: []const u16) ?[:0]u16 {
     return null;
 }
 
+/// Why the last launch failed, for the log and the message box.
+var launch_err_buf: [700]u8 = undefined;
+var launch_err: []const u8 = "";
+
+fn launchFailed(comptime fmt: []const u8, args: anytype) bool {
+    launch_err = std.fmt.bufPrint(&launch_err_buf, fmt, args) catch "the reason is too long to show";
+    util.log("launch failed: {s}", .{launch_err});
+    return false;
+}
+
+fn winErrorName(code: u32) []const u8 {
+    return switch (code) {
+        2 => "file not found",
+        3 => "folder not found",
+        5 => "access denied",
+        193 => "not a Windows program",
+        267 => "not a valid folder",
+        740 => "it needs administrator rights",
+        1223 => "cancelled",
+        else => "see the Windows error code",
+    };
+}
+
 fn launch(template: []const u16, project: [:0]const u16) bool {
+    launch_err = "out of memory";
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
@@ -891,10 +915,7 @@ fn launch(template: []const u16, project: [:0]const u16) bool {
                 const params = std.mem.concatWithSentinel(a, u16, &.{args}, 0) catch return false;
                 _ = w.AllowSetForegroundWindow(w.ASFW_ANY);
                 const rc = @intFromPtr(w.ShellExecuteW(null, L("open"), r, params, project, w.SW_SHOWMINNOACTIVE));
-                if (rc <= 32) {
-                    util.log("launch failed ({d}): {f}", .{ rc, std.unicode.fmtUtf16Le(r) });
-                    return false;
-                }
+                if (rc <= 32) return launchFailed("Windows could not run {f} (error {d}: {s}).", .{ std.unicode.fmtUtf16Le(r), rc, winErrorName(@intCast(rc)) });
                 return true;
             }
         } else {
@@ -905,8 +926,7 @@ fn launch(template: []const u16, project: [:0]const u16) bool {
             flags |= w.CREATE_NEW_CONSOLE; // no-op for GUI programs; console tools get a window
         }
     } else {
-        util.log("launch: '{f}' not found on PATH", .{std.unicode.fmtUtf16Le(prog)});
-        return false;
+        return launchFailed("'{f}' is not on the PATH the picker started with. If you installed it since, run `project-picker --quit`, then press the shortcut again.", .{std.unicode.fmtUtf16Le(prog)});
     }
     final.append(a, 0) catch return false;
     const line: [*:0]u16 = @ptrCast(final.items.ptr);
@@ -914,8 +934,8 @@ fn launch(template: []const u16, project: [:0]const u16) bool {
     var si: w.STARTUPINFOW = .{};
     var pi: w.PROCESS_INFORMATION = .{};
     if (w.CreateProcessW(null, line, null, null, 0, flags, null, project, &si, &pi) == 0) {
-        util.log("launch failed ({d}): {f}", .{ w.GetLastError(), std.unicode.fmtUtf16Le(final.items[0 .. final.items.len - 1]) });
-        return false;
+        const code = w.GetLastError();
+        return launchFailed("Windows could not run {f} (error {d}: {s}).", .{ std.unicode.fmtUtf16Le(final.items[0 .. final.items.len - 1]), code, winErrorName(code) });
     }
     _ = w.CloseHandle(pi.hThread);
     _ = w.CloseHandle(pi.hProcess);
@@ -924,6 +944,7 @@ fn launch(template: []const u16, project: [:0]const u16) bool {
 
 fn openWith(template: []const u16) void {
     const p = selected() orelse return;
+    const back = app.prev_fg;
     hide(false);
     const ok = launch(template, p.path);
     // Bookkeeping after the launch so file IO never delays the editor.
@@ -936,7 +957,14 @@ fn openWith(template: []const u16) void {
         // anchor: not a summon (see WM_ACTIVATE).
         app.in_dialog = true;
         defer app.in_dialog = false;
-        _ = w.MessageBoxW(null, L("The project picker could not start the command. See %LOCALAPPDATA%\\projpick\\projpick.log"), L("Project picker"), w.MB_OK | w.MB_ICONWARNING | w.MB_SETFOREGROUND);
+        var buf: [1200]u8 = undefined;
+        const text = std.fmt.bufPrint(&buf, "Could not open {f}.\n\n{s}\n\nThe command is set in %APPDATA%\\projpick\\config.ini.", .{ std.unicode.fmtUtf16Le(p.name), launch_err }) catch "Could not open the project. See %LOCALAPPDATA%\\projpick\\projpick.log";
+        const text16 = util.toUtf16(gpa, text) catch null;
+        defer if (text16) |t| gpa.free(t);
+        _ = w.MessageBoxW(null, if (text16) |t| t.ptr else L("Could not open the project."), L("Project picker"), w.MB_OK | w.MB_ICONWARNING | w.MB_SETFOREGROUND);
+        // Back to the window the picker was opened over; the anchor's
+        // release (WM_APP_RELEASE) then finds it no longer in front.
+        if (back) |b| _ = w.SetForegroundWindow(b);
     }
 }
 
