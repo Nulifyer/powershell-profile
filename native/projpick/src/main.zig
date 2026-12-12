@@ -650,13 +650,16 @@ fn show() void {
 /// An anchor left in the foreground would make PowerToys skip the next press,
 /// so it never keeps it: hide() hands focus back before hiding, and an
 /// activation during our own hide is released (WM_APP_RELEASE).
+/// WS_EX_NOACTIVATE keeps Windows from activating the anchor on its own when
+/// the foreground window closes or minimizes, which would read as a summon.
+/// PowerToys activates it with SetForegroundWindow, which the style allows.
 /// The anchor owns the picker window, so PowerToys (which looks for unowned
 /// windows) always activates the anchor, also while the picker is open. That
 /// is how the shortcut closes an open picker: see WM_ACTIVATE.
 fn createAnchor(inst: w.HINSTANCE) void {
     const wc = w.WNDCLASSEXW{ .lpfnWndProc = wndProc, .hInstance = inst, .lpszClassName = anchor_class };
     if (w.RegisterClassExW(&wc) == 0) return;
-    app.anchor = w.CreateWindowExW(w.WS_EX_TOOLWINDOW, anchor_class, L("projpick"), w.WS_POPUP, 0, 0, 0, 0, null, null, inst, null);
+    app.anchor = w.CreateWindowExW(w.WS_EX_TOOLWINDOW | w.WS_EX_NOACTIVATE, anchor_class, L("projpick"), w.WS_POPUP, 0, 0, 0, 0, null, null, inst, null);
     if (app.anchor == null) {
         util.log("anchor window not created; PowerToys summons won't take focus", .{});
         return;
