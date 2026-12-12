@@ -8,7 +8,9 @@
 //!     descended into;
 //!   - dot-directories, build/dependency folders, reparse points (junctions,
 //!     symlinks) and cloud placeholders are never entered, so a scan can't
-//!     loop, wander off-volume, or trigger OneDrive downloads.
+//!     loop, wander off-volume, or trigger OneDrive downloads. A dot-directory
+//!     that is itself a project (a clone at ~\.agents) is still listed;
+//!   - a folder in `roots=` that is itself a project is listed as one.
 //!
 //! The index is written to %LOCALAPPDATA%\projpick\projects.tsv as
 //! "name<TAB>path" lines (UTF-8). The PowerShell profile reads the same file.
@@ -113,6 +115,9 @@ fn listDir(a: std.mem.Allocator, dir: []const u16, check_markers: bool, children
     return false;
 }
 
+const bad_attrs = w.FILE_ATTRIBUTE_REPARSE_POINT | w.FILE_ATTRIBUTE_OFFLINE |
+    w.FILE_ATTRIBUTE_RECALL_ON_OPEN | w.FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+
 const Scanner = struct {
     arena: std.mem.Allocator, // results
     tmp: std.mem.Allocator, // scratch
@@ -133,14 +138,31 @@ const Scanner = struct {
     }
 
     fn skipChild(self: *Scanner, e: Entry, depth: u32, full: []const u16) bool {
-        const bad_attrs = w.FILE_ATTRIBUTE_REPARSE_POINT | w.FILE_ATTRIBUTE_OFFLINE |
-            w.FILE_ATTRIBUTE_RECALL_ON_OPEN | w.FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
         if ((e.attrs & bad_attrs) != 0) return true;
         if (e.name.len > 0 and e.name[0] == '.') return true;
         if (inList(e.name, &skip_dirs)) return true;
         if (depth == 0 and (inList(e.name, &skip_root_dirs) or util.startsWithIgnoreCase(e.name, w.L("OneDrive")))) return true;
         if (util.eqlIgnoreCase(full, self.projects_root)) return true;
         return false;
+    }
+
+    /// True if `dir` holds a marker. Lists only `dir` itself.
+    fn isProjectDir(self: *Scanner, dir: []const u16) bool {
+        self.visited += 1;
+        var scratch: std.ArrayList(Entry) = .empty;
+        defer {
+            for (scratch.items) |c| self.tmp.free(c.name);
+            scratch.deinit(self.tmp);
+        }
+        return listDir(self.tmp, dir, true, &scratch);
+    }
+
+    /// A dot-directory is never searched, but it is a project when it holds a
+    /// marker, such as a git clone at ~\.agents.
+    fn isDotProject(self: *Scanner, e: Entry, full: []const u16) bool {
+        if (e.name.len == 0 or e.name[0] != '.') return false;
+        if ((e.attrs & bad_attrs) != 0) return false;
+        return self.isProjectDir(full);
     }
 
     /// Depth-first walk from `start`; returns the number of projects added.
@@ -167,6 +189,11 @@ const Scanner = struct {
                 defer self.tmp.free(c.name);
                 if (it.depth + 1 > self.max_depth) continue;
                 const full = util.join(self.tmp, &.{ it.path, c.name }) catch continue;
+                if (self.isDotProject(c, full)) {
+                    self.add(full);
+                    self.tmp.free(full);
+                    continue;
+                }
                 if (self.skipChild(c, it.depth, full)) {
                     self.tmp.free(full);
                     continue;
@@ -237,7 +264,9 @@ pub fn scan(opts: ScanOptions) !*Index {
         }
     }
     _ = s.walk(opts.home, 0);
-    for (opts.extra_roots) |r| _ = s.walk(r, 0);
+    for (opts.extra_roots) |r| {
+        if (s.isProjectDir(r)) s.add(r) else _ = s.walk(r, 0);
+    }
 
     std.mem.sort(Project, s.found.items, {}, lessThan);
     idx.items = try idx.arena.allocator().dupe(Project, s.found.items);

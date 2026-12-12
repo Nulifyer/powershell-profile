@@ -22,11 +22,11 @@ Projects you open move to the top of the list next time. All keys are in [Keybin
 - Every folder directly inside `~\Projects` (or `%Z_PROJECTS_ROOT%`). A folder that only *contains* projects, such as `~\Projects\work`, lists the projects inside it instead.
 - Any folder under your home folder that contains one of: `.git`, `.hg`, `.svn`, `.jj`, `.vscode`, `.idea`, `.devcontainer`, `package.json`, `deno.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `Gemfile`, `mix.exs`, `pubspec.yaml`, `pom.xml`, `build.gradle`, `CMakeLists.txt`, `flake.nix`, `build.zig`, a `*.sln` file, or a Unity `ProjectSettings` folder.
 
-The search skips dependency and build folders (`node_modules`, `bin`, `obj`, `target`, `dist`, `vendor`, …), dot-folders such as `.cache`, Windows library folders (Downloads, Pictures, Music, …), OneDrive, junctions and symbolic links. It never opens files, so it doesn't download OneDrive files on demand.
+The search skips dependency and build folders (`node_modules`, `bin`, `obj`, `target`, `dist`, `vendor`, …), the inside of dot-folders such as `.cache`, Windows library folders (Downloads, Pictures, Music, …), OneDrive, junctions and symbolic links. It never opens files, so it doesn't download OneDrive files on demand. A dot-folder that is itself a project, such as a git clone at `~\.agents`, is still listed.
 
 The list refreshes in the background when the picker starts and whenever you open it more than two minutes after the last refresh. Press <kbd>Ctrl</kbd>+<kbd>R</kbd> in the picker to refresh right away.
 
-To search more places, add them to `roots=` in the settings file.
+To search more places, add them to `roots=` in the settings file. A folder in `roots=` that is itself a project is listed as one.
 
 ## From the shell
 
