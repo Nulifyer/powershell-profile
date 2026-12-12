@@ -222,6 +222,7 @@ const App = struct {
     closing: bool = false,
     focused: bool = false, // the picker holds the foreground
     self_hiding: bool = false, // hide() is hiding the picker
+    in_dialog: bool = false, // a message box of ours is open
     last_scan_tick: u64 = 0,
     scanning: std.atomic.Value(bool) = .init(false), // shared with the scan thread
     debug: bool = false, // PROJPICK_DEBUG=1: log per-summon timings (file IO stays off the hot path otherwise)
@@ -681,10 +682,13 @@ fn showFromAnchor(prev: w.HWND) void {
         if (back == null or w.SetForegroundWindow(back) == 0) _ = w.SetForegroundWindow(w.GetShellWindow());
         return;
     }
+    // Shown without focus (Windows refused it): this press focuses it, and
+    // Esc still returns to the window it was opened over. prev is then the
+    // picker itself, which was active in its own thread.
+    if (w.IsWindowVisible(app.hwnd) != 0) return focusSelf();
     // Windows passes no previous window when it was in another thread; the
     // app that was in front is then the next window below the anchor.
     app.prev_fg = prev orelse windowBelow(app.anchor);
-    if (w.IsWindowVisible(app.hwnd) != 0) return focusSelf();
     present();
 }
 
@@ -928,6 +932,10 @@ fn openWith(template: []const u16) void {
     app.recent.touch(p.path, recent_path);
     if (app.idx) |idx| app.recent.apply(idx);
     if (!ok) {
+        // Closing the box activates another window of this thread, the
+        // anchor: not a summon (see WM_ACTIVATE).
+        app.in_dialog = true;
+        defer app.in_dialog = false;
         _ = w.MessageBoxW(null, L("The project picker could not start the command. See %LOCALAPPDATA%\\projpick\\projpick.log"), L("Project picker"), w.MB_OK | w.MB_ICONWARNING | w.MB_SETFOREGROUND);
     }
 }
@@ -1059,14 +1067,15 @@ fn wndProc(hwnd: w.HWND, msg: w.UINT, wp: w.WPARAM, lp: w.LPARAM) callconv(.wina
         },
         w.WM_ACTIVATE => {
             const active = (wp & 0xFFFF) != w.WA_INACTIVE;
-            if (app.debug) util.log("WM_ACTIVATE {s} active={} self_hiding={}", .{ if (hwnd == app.anchor) "anchor" else "picker", active, app.self_hiding });
+            if (app.debug) util.log("WM_ACTIVATE {s} active={} self_hiding={} in_dialog={}", .{ if (hwnd == app.anchor) "anchor" else "picker", active, app.self_hiding, app.in_dialog });
             if (hwnd == app.anchor) {
-                // Activated by our own hide (owner fallback): not a summon, and
+                // Activated by our own hide (owner fallback) or by closing our
+                // message box (same-thread fallback): not a summon, and
                 // the anchor must not keep the foreground or PowerToys would
                 // treat the next press as already done. Otherwise PowerToys
                 // activated it: show after activation finishes; lp is the
                 // window that lost it.
-                if (active) _ = w.PostMessageW(app.hwnd, if (app.self_hiding) WM_APP_RELEASE else WM_APP_ANCHOR, 0, lp);
+                if (active) _ = w.PostMessageW(app.hwnd, if (app.self_hiding or app.in_dialog) WM_APP_RELEASE else WM_APP_ANCHOR, 0, lp);
             } else if (!active and w.IsWindowVisible(hwnd) != 0 and !app.self_hiding) {
                 // lp is the window being activated. The anchor means PowerToys
                 // handled the shortcut while the picker was open. If the picker

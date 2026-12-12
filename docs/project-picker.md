@@ -106,7 +106,7 @@ Limits that come from PowerToys:
 
 - The shortcut works only while PowerToys is running. Setup tells you if PowerToys isn't set to start at sign-in (PowerToys > General > **Run at startup**).
 - Over administrator windows it works only when PowerToys runs as administrator.
-- Now and then Windows refuses to hand focus over (2 of 30 presses in testing). The picker still opens on top; click it, or press the shortcut again.
+- The press that starts the picker opens it without focus: PowerToys starts it in a way that doesn't let it take focus. After that, Windows refuses focus only now and then (2 of 30 presses in testing). Either way the picker still opens on top; click it, or press the shortcut again. [Starting at sign-in](#starting-at-sign-in) avoids the first case.
 
 ## If Ctrl+Alt+P doesn't work
 
