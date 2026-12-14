@@ -72,13 +72,17 @@ The profile doesn't rely on the links. It finds the real program folders inside 
 
 ### Tools on user PATH
 
-Inside PowerShell that's all you need. Other programs, such as cmd, VS Code, git hooks, or `delta` as git's pager when git starts outside PowerShell, read your user PATH instead. Tick **Tools on user PATH** in setup and the same folders are kept in your user PATH as well. It's pre-ticked when setup sees that winget isn't creating links.
+Inside PowerShell that's all you need. Other programs, such as cmd, VS Code, git hooks, the project picker, or `delta` as git's pager when git starts outside PowerShell, read your user PATH instead. Tick **Tools on user PATH** in setup to make the tools available to them too. It's pre-ticked when setup sees that winget isn't creating links.
 
 What it changes:
 
-- Adds the winget tool folders to your user PATH, just before `WinGet\Links`, and keeps them current as you install, upgrade or remove tools.
-- Records exactly which entries it added. Unticking it removes those and nothing else.
+- Puts a hard link to each tool in `WinGet\Links`. Unlike the symbolic links winget makes, hard links need no admin rights or Developer Mode. They're refreshed when you install, upgrade or remove tools.
+- Keeps a package folder on your user PATH only when its program needs files next to it (PyPy, Zig, Poppler), when it also holds `.cmd` or `.bat` commands, or when it can't be linked.
+- Removes the per-package folders winget adds to your user PATH when it can't create a link, once `WinGet\Links` covers them, and folders of packages that are gone.
+- Records exactly which links and entries it added. Unticking it removes those and nothing else. It doesn't put back the per-package folders winget had added.
 - Leaves your other entries as they were, including unexpanded ones like `%USERPROFILE%\bin`.
+
+Keep your user PATH under about 2,048 characters. Past that, Explorer drops all your user environment variables when it reloads them, so programs started from the Start menu, the taskbar or a PowerToys shortcut get only the system PATH. Setup warns when the PATH it writes is longer than that.
 
 Programs that are already open don't see the change; new ones do.
 

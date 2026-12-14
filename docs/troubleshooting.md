@@ -63,4 +63,4 @@ pwsh -NoProfile
 | `%LOCALAPPDATA%\projpick\` | Picker project list, recent projects, colors and log |
 | `~\.config\scriptutils\config.json` | Active theme and other script settings |
 
-Deleting `%LOCALAPPDATA%\pwsh-profile` is safe: the next terminal rebuilds the cache and runs setup again, asking your choices from scratch. If **Tools on user PATH** is on, untick it in `profile-setup` first, so setup can still tell which PATH entries it added.
+Deleting `%LOCALAPPDATA%\pwsh-profile` is safe: the next terminal rebuilds the cache and runs setup again, asking your choices from scratch. If **Tools on user PATH** is on, untick it in `profile-setup` first, so setup can still tell which PATH entries and links it added.

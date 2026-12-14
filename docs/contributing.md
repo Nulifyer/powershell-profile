@@ -9,7 +9,7 @@
 | `Scripts\setup.ps1` | `profile-setup`: per-update setup, checklist, picker build, cleanups |
 | `Scripts\_lib\ProfileCache.ps1` | Builds the startup cache (the slow path) |
 | `Scripts\_lib\ToolCatalog.ps1` | Optional tools offered by setup and `tools` |
-| `Scripts\_lib\WinGetPaths.ps1` | Finding winget tools when links are blocked; user PATH sync |
+| `Scripts\_lib\WinGetPaths.ps1` | Finding winget tools when links are blocked; hard links and user PATH sync |
 | `Scripts\_lib\Tui.ps1` | The checklist UI (plain PowerShell) |
 | `Scripts\_lib\VSCodeKeys.ps1` | VS Code terminal key settings offered by setup |
 | `Scripts\_lib\UpdateCheck.ps1` | Weekly background update check and `pu` |

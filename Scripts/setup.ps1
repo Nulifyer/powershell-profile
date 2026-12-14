@@ -64,11 +64,11 @@ function Get-RepoHead {
 }
 
 function Read-State {
-    $s = @{ decisions = @{}; migrations = @(); projpick = @{}; userPath = @(); vscodeKeys = $false }
+    $s = @{ decisions = @{}; migrations = @(); projpick = @{}; userPath = @(); wingetLinks = @{}; vscodeKeys = $false }
     if ([IO.File]::Exists($StateFile)) {
         try {
             $j = [IO.File]::ReadAllText($StateFile) | ConvertFrom-Json -AsHashtable
-            foreach ($k in 'decisions', 'projpick') { if ($j[$k]) { $s[$k] = $j[$k] } }
+            foreach ($k in 'decisions', 'projpick', 'wingetLinks') { if ($j[$k]) { $s[$k] = $j[$k] } }
             if ($j.migrations) { $s.migrations = @($j.migrations) }
             if ($j.userPath) { $s.userPath = @($j.userPath) }
             if ($j.vscodeKeys) { $s.vscodeKeys = $true }
@@ -320,8 +320,8 @@ try {
         $broken = Test-WinGetLinksBroken
         $pickItems += @{ Key = $pathKey; Label = 'Tools on user PATH'
             Checked = $(if ($pathDecision) { $pathDecision -eq 'on' } else { $broken })
-            Detail = $(if ($broken) { "winget can't create command links on this machine; add its package folders to your user PATH so cmd, VS Code and git find the tools too" }
-                else { 'add winget package folders to your user PATH (winget links work here, so this is usually not needed)' }) }
+            Detail = $(if ($broken) { "winget can't create command links on this machine; link its tools into WinGet\Links (hard links need no admin) so cmd, VS Code and git find them too" }
+                else { 'hard-link winget tools into WinGet\Links (winget links work here, so this is usually not needed)' }) }
     }
 
     $vsKey = 'component:vscode-keys'
@@ -405,16 +405,15 @@ try {
         Write-Step info 'Run profile-setup to retry.'
     }
 
-    # The profile always finds winget tools in its own sessions; this mirrors
-    # them into the user PATH for other programs when chosen.
+    # The profile always finds winget tools in its own sessions; this makes
+    # them reachable for other programs when chosen.
     try {
         if ($state.decisions[$pathKey] -eq 'on') {
-            $state.userPath = Sync-WinGetUserPath -Owned @($state.userPath)
-            # (count the folders, not just the entries this sync added: some may have been there already)
-            Write-Step ok "winget tool folders on your user PATH ($((Get-WinGetToolDirs).Count))"
-        } elseif (@($state.userPath).Count -gt 0) {
-            $state.userPath = Sync-WinGetUserPath -Owned @($state.userPath) -Remove
-            Write-Step ok 'Removed winget tool folders from your user PATH'
+            Sync-WinGetTools -State $state
+            Write-Step ok "winget tools for other programs: $(@($state.wingetLinks.Keys).Count) linked in WinGet\Links, $(@($state.userPath).Count) PATH entries"
+        } elseif (@($state.userPath).Count -gt 0 -or @($state.wingetLinks.Keys).Count -gt 0) {
+            Sync-WinGetTools -State $state -Remove
+            Write-Step ok 'Removed the winget links and PATH entries setup added'
         }
     } catch { Write-Step fail "User PATH: $_" }
 

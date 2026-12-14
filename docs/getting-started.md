@@ -96,7 +96,7 @@ shows the full checklist again with your current choices, including tools you de
 
 ## Uninstalling
 
-1. Run `profile-setup`, untick **Project picker** and **Tools on user PATH**, and press Enter. This stops and deletes the picker and takes out only the PATH entries setup added.
+1. Run `profile-setup`, untick **Project picker** and **Tools on user PATH**, and press Enter. This stops and deletes the picker and takes out only the PATH entries and command links setup added.
 2. Delete the profile folder (`Split-Path $PROFILE`).
 3. Delete `%LOCALAPPDATA%\pwsh-profile`, `%LOCALAPPDATA%\projpick` and `%APPDATA%\projpick`.
 
